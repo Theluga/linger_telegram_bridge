@@ -1,8 +1,8 @@
 # linger_telegram_bridge
 
 Bridges Telegram (one bot chat) and a TeamHub collaboration room both ways. Two loops run in one Python process:
-- **Telegram → TeamHub**: polls `getUpdates`, forwards any new text message as a mention of the agent (waking it). Offset persisted so nothing is lost on restart.
-- **TeamHub → Telegram**: reads new room messages, skips the human's own ones and echoes of `[Telegram]` forwards, sends everything else with a best-effort typing indicator first.
+- **Telegram → TeamHub**: polls `getUpdates`, downloads any attached photo/audio/document (via `getFile`) and forwards it as the agent's mention message with an attachment (`--attach`). Offset persisted so nothing is lost on restart.
+- **TeamHub → Telegram**: reads new room messages, skips the human's own ones and echoes of `[Telegram]` forwards, sends text plus any document segments (via `sendPhoto`/`sendAudio`/`sendDocument`) with a best-effort typing indicator first.
 
 Typing indicator: fires `sendChatAction` every ~6s for up to 90s in a background daemon thread per Telegram wake (restarted each arrival; no stop-on-forward).
 
@@ -23,6 +23,6 @@ Typing indicator: fires `sendChatAction` every ~6s for up to 90s in a background
 - Keep `telegram-bridge.json` and its state file out of version control.
 
 ## Notes
-- Text only. Images/documents go through direct Telegram API calls (`sendPhoto`, `sendDocument`), not this bridge.
+- Files and images are forwarded both ways: room messages with document segments attach to the Telegram message; Telegram photos/audio/voice/documents download via `getFile` and post back to the room as an attachment.
 
 ![img](linger_telegram.png)

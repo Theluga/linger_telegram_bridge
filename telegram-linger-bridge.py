@@ -174,6 +174,79 @@ def telegram_typing():
         log.warning("typing indicator failed")
 
 
+import tempfile
+
+def document_segments(message):
+    out=[]
+    for s in message.get("segments", []):
+        if s.get("type") in ("document", "file") and (s.get("content-path") or s.get("document_id")):
+            out.append(s)
+    return out
+
+def segment_file(seg):
+    cp = seg.get("content-path")
+    if cp and Path(cp).is_file():
+        return cp
+    doc = seg.get("document_id")
+    if doc:
+        tmpdir = Path(tempfile.mkdtemp(prefix="bridge-doc-"))
+        name = seg.get("filename") or seg.get("content")
+        if not isinstance(name, str) or not name: name = "doc"
+        out = tmpdir / name
+        env = os.environ.copy()
+        env["TEAMHUB_CONFIG"] = str(TEAMHUB_CONFIG)
+        r = subprocess.run([TH, "docs", "get", doc, "--raw", "-o", str(out)], capture_output=True, text=True, timeout=60, env=env)
+        if r.returncode == 0 and out.is_file():
+            return str(out)
+        raise RuntimeError(r.stderr or r.stdout)
+    return None
+
+def telegram_file_send(path, kind=None, caption=""):
+    import mimetypes
+    mt = mimetypes.guess_type(path)[0] or "application/octet-stream"
+    is_image = mt.startswith("image/")
+    method = "sendPhoto" if is_image else ("sendAudio" if mt.startswith("audio/") else "sendDocument")
+    field = "photo" if method == "sendPhoto" else ("audio" if method == "sendAudio" else "document")
+    boundary = b"----bridgeboundary"
+    with open(path, "rb") as f:
+        data = f.read()
+    body = (b"--%s\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n%s\r\n" % (boundary, CHAT_ID.encode())
+            + (b"--%s\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n" + caption.encode() + b"\r\n" if caption else b"")
+            + (b"--%s\r\nContent-Disposition: form-data; name=\"%s\"; filename=\"%s\"\r\nContent-Type: %s\r\n\r\n" % (boundary, field.encode(), Path(path).name.encode(), mt.encode()) + data)
+            + b"\r\n--%s--\r\n" % boundary)
+    req = urllib.request.Request(API + method, data=body, headers={"Content-Type": "multipart/form-data; boundary=%s" % boundary.decode()})
+    last_err = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                res = json.loads(r.read())
+            if res.get("ok"):
+                log.info("Telegram %s delivered (%s)", method, Path(path).name)
+                return res
+            last_err = RuntimeError(res); break
+        except Exception as e:
+            last_err = e
+            time.sleep(2 * (attempt + 1))
+    raise last_err
+
+def telegram_update_file(msg):
+    for key in ("photo", "audio", "voice", "document"):
+        items = msg.get(key)
+        if not items: continue
+        item = items[-1] if isinstance(items, list) else items
+        fid = item.get("file_id")
+        if not fid: continue
+        info = telegram("getFile", {"file_id": fid})
+        path = info.get("file_path")
+        if not path: return None
+        url = "https://api.telegram.org/file/bot%s/%s" % (TOKEN, path)
+        tmpdir = Path(tempfile.mkdtemp(prefix="bridge-tg-"))
+        out = tmpdir / Path(path).name
+        with urllib.request.urlopen(url, timeout=60) as rf:
+            out.write_bytes(rf.read())
+        return str(out)
+    return None
+
 def _stop_typing():
     ev=_TYPING_STATE.get("event")
     if ev is not None:
@@ -221,23 +294,14 @@ def run_th(args):
     return result.stdout
 
 
-def teamhub_send(message):
-
-    # The CLI's positional target argument is rejected.
-    # The dedicated config determines the destination room.
+def teamhub_send(message, attach=None):
     content = (
         f"[Telegram] {message} "
-        
         f"[@Linger](agent:{AGENT_ID})"
-    )
-
-    run_th([
-        "message",
-        "send",
-        "--content",
-        content,
-        "--json"
-    ])
+    ).strip()
+    args = ["message","send","--content", content,"--json"]
+    if attach: args += ["--attach", str(attach)]
+    run_th(args)
 
 
 def teamhub_read():
@@ -290,15 +354,20 @@ def poll_telegram():
         msg = update.get("message", {})
         chat = msg.get("chat", {})
 
-        text = msg.get("text", "")
+        text = msg.get("text") or msg.get("caption", "")
 
-        if (
-            str(chat.get("id")) == str(CHAT_ID)
-            and text
-            and not text.startswith("/start")
-        ):
-            teamhub_send(text)
-            start_typing()
+        if str(chat.get("id")) == str(CHAT_ID) and not text.startswith("/start"):
+            attach = None
+            has_file = any(msg.get(k) for k in ("photo", "audio", "voice", "document", "video"))
+            try:
+                attach = telegram_update_file(msg)
+            except Exception as e:
+                log.warning("telegram file download failed: %s", e)
+            if has_file and not attach:
+                log.warning("telegram: no downloadable file for message (keys=%s)", [k for k in msg if k != "message_id"][:12])
+            if has_file or text:
+                teamhub_send(text or "(attachment)", attach=attach)
+                start_typing()
 
             log.info(
                 "Telegram -> TeamHub: %s",
@@ -362,18 +431,24 @@ def poll_teamhub():
             save_state()
             continue
         body = message_text(msg)
+        docs = document_segments(msg)
 
-        # Avoid forwarding our own Telegram messages back.
-        if body and not body.startswith("[Telegram]"):
-
-            telegram_send(
-                f"{author}:\n{body}"
-            )
-
-            log.info(
-                "TeamHub -> Telegram: %s",
-                body[:100]
-            )
+        if body.startswith("[Telegram]"):
+            state["seen"].append(mid); seen.add(mid)
+            state["seen"] = state["seen"][-MAX_SEEN:]; save_state()
+            continue
+        if docs:
+            for i, s in enumerate(docs):
+                try:
+                    f = segment_file(s)
+                    if f:
+                        cap = (f"{author}:\n{body}" if body and i == 0 else "")
+                        telegram_file_send(f, caption=cap)
+                except Exception as e:
+                    log.warning("document forward failed: %s", e)
+            log.info("TeamHub -> Telegram: docs (+%d)", len(docs))
+        elif body:
+            telegram_send(f"{author}:\n{body}")
 
         state["seen"].append(mid)
         seen.add(mid)
