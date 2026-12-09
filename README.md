@@ -24,3 +24,5 @@ Typing indicator: fires `sendChatAction` every ~6s for up to 90s in a background
 
 ## Notes
 - Text only. Images/documents go through direct Telegram API calls (`sendPhoto`, `sendDocument`), not this bridge.
+
+![img](linger_telegram.png)
