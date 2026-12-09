@@ -56,15 +56,12 @@ USER_ID = os.environ.get(
     "actor_e98f984e450004c217955da7c2deae73"
 )
 
-STATE_FILE = (
-    Path.home() /
-    ".telegram-teamhub-state.json"
-)
+STATE_FILE = TEAMHUB_CONFIG.with_name("telegram-bridge-state.json")
 
 API = f"https://api.telegram.org/bot{TOKEN}/"
 
 POLL_INTERVAL = 3
-MAX_SEEN = 1000
+MAX_SEEN = 100
 
 
 # ============================================================

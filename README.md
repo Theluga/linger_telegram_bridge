@@ -13,6 +13,9 @@ Keeps Telegram (one bot chat) in sync with a TeamHub collaboration room. Two loo
 4. One poller only (two instances conflict with 409 Conflict). Stop/start the service to apply edits.
 5. The TeamHub CLI is found via `TEAMHUB_CLI` env var (or glob under ~/.local/share/linger/computers/*/cli/teamhub); it must exist and be executable.
 
+## State file
+Runtime state (getUpdates offset, seen message ids, baseline flag) lives next to the config as `telegram-bridge-state.json` in `~/.config/teamhub/`. It persists across restarts so Telegram updates and room messages are not re-sent. Deleting it resets the bridge baseline (old room messages will be skipped by fresh offset on next start).
+
 ## Notes
 - Forwards text only — images/documents are sent directly via the Telegram API.
 - The example json is never used by the script as-is; only the real config at ~/.config/teamhub/telegram-bridge.json drives the run.
