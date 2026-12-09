@@ -51,3 +51,5 @@ Typing indicator: `start_typing()` spawns a daemon thread that calls `sendChatAc
    - `TEAMHUB_CLI` (env var): path to the teamhub CLI; auto-discovered under `~/.local/share/linger/computers/local-3000` if unset.
 4. **Run**: one process only — `python3 telegram-linger-bridge.py` or the managed service. Two pollers on the same bot cause 409 Conflict.
 5. **Verify**: send a Telegram message; it should appear in the room tagged to the bridge bot with typing indicator. Reply from the agent in the room; it should appear in the Telegram chat, minus your own messages.
+
+![Linger_Telegram](linger_telegram.png)
