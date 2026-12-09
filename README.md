@@ -1,21 +1,26 @@
 # linger_telegram_bridge
 
-Keeps Telegram (one bot chat) in sync with a TeamHub collaboration room. Two loops run in one process:
-- Telegram → TeamHub: polls getUpdates, forwards new text as a mention of the agent, waking it. Update offset persisted so restarts don't lose messages.
-- TeamHub → Telegram: reads new room messages, skips the human's own messages and echoes of [Telegram] forwards, sends everything else (best-effort typing indicator first).
-- Typing indicator: fires sendChatAction every ~6s for up to 90s in a background daemon thread per Telegram wake.
+Bridges Telegram (one bot chat) and a TeamHub collaboration room both ways. Two loops run in one Python process:
+- **Telegram → TeamHub**: polls `getUpdates`, forwards any new text message as a mention of the agent (waking it). Offset persisted so nothing is lost on restart.
+- **TeamHub → Telegram**: reads new room messages, skips the human's own ones and echoes of `[Telegram]` forwards, sends everything else with a best-effort typing indicator first.
 
-## Setup
-1. Copy `telegram-bridge.json` (example, all values are `AAAA` placeholders) to the path the script reads by default: `~/.config/teamhub/telegram-bridge.json`, or set env var `TEAMHUB_CONFIG` ... script config is read from that fixed path, not the example copy. Fill in: `profiles.runtime` (url, tenant_id, agent_id, token_file, scope.room id) and `telegram.bot_token` / `chat_id`.
-2. Env overrides still possible: `TG_BOT_TOKEN`, `TG_CHAT_ID`, `TEAMHUB_ROOM_ID`; others come from the file.
-3. Run: `python3 telegram-linger-bridge.py` or a managed service:
+Typing indicator: fires `sendChatAction` every ~6s for up to 90s in a background daemon thread per Telegram wake (restarted each arrival; no stop-on-forward).
+
+## Zero to running
+1. Install the TeamHub CLI and confirm it is on PATH/executable. The script finds it via `TEAMHUB_CLI` env var, or by globing `~/.local/share/linger/computers/*/cli/teamhub` (set `TEAMHUB_CLI` explicitly if not found).
+2. Copy the example `telegram-bridge.json` to `~/.config/teamhub/telegram-bridge.json` and fill in real values:
+   - `profiles.runtime`: url (localhost), tenant_id, agent_id (the runtime identity), token_file (credential path), scope room id.
+   - `telegram`: bot_token and chat_id for the target group chat.
+3. Check the room in that config is the intended one and the CLI can read it (e.g. `teamhub message read --inbox room:<id> --limit 5`).
+4. Run it: `python3 telegram-linger-bridge.py`, or as a managed service:
    `linger-computer daemon service start telegram-bridge -- python3 telegram-linger-bridge.py`
-4. One poller only (two instances conflict with 409 Conflict). Stop/start the service to apply edits.
-5. The TeamHub CLI is found via `TEAMHUB_CLI` env var (or glob under ~/.local/share/linger/computers/*/cli/teamhub); it must exist and be executable.
+5. Stop/start the service to apply script edits (one poller only — two instances get 409 Conflict).
+6. State: `~/.config/teamhub/telegram-bridge-state.json` holds offset/seen ids/baseline; delete it to reset.
 
-## State file
-Runtime state (getUpdates offset, seen message ids, baseline flag) lives next to the config as `telegram-bridge-state.json` in `~/.config/teamhub/`. It persists across restarts so Telegram updates and room messages are not re-sent. Deleting it resets the bridge baseline (old room messages will be skipped by fresh offset on next start).
+## Config / secrets
+- No tokens in the repo (placeholders AAAA). Real values stay in the untracked config file under `~/.config/teamhub/`.
+- Env overrides: `TG_BOT_TOKEN`, `TG_CHAT_ID`, `TEAMHUB_ROOM_ID`; everything else comes from the json.
+- Keep `telegram-bridge.json` and its state file out of version control.
 
 ## Notes
-- Forwards text only — images/documents are sent directly via the Telegram API.
-- The example json is never used by the script as-is; only the real config at ~/.config/teamhub/telegram-bridge.json drives the run.
+- Text only. Images/documents go through direct Telegram API calls (`sendPhoto`, `sendDocument`), not this bridge.
