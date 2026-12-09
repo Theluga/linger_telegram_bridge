@@ -17,9 +17,17 @@ from pathlib import Path
 # CONFIGURATION
 # ============================================================
 
-# Tokens de bridge portáteis - exportar apenas para sobrescrever.
-TOKEN = os.environ.get("TG_BOT_TOKEN", "*TOKEN_PLACEHOLDER")
-CHAT_ID = os.environ.get("TG_CHAT_ID", "CHAT_ID_PLACEHOLDER")
+TEAMHUB_CONFIG = Path.home() / ".config/teamhub/telegram-bridge.json"
+
+def load_auth():
+    cfg = json.loads(TEAMHUB_CONFIG.read_text())
+    tg = cfg.get("telegram", {})
+    token = os.environ.get("TG_BOT_TOKEN") or tg.get("bot_token") or ""
+    chat = os.environ.get("TG_CHAT_ID") or str(tg.get("chat_id", ""))
+    room_id = cfg.get("profiles", {}).get(cfg.get("default_profile", ""), {}).get("scope", {}).get("id") or os.environ.get("TEAMHUB_ROOM_ID", "")
+    return token, chat, room_id
+
+TOKEN, CHAT_ID, _CFG_ROOM = load_auth()
 
 def _find_cli():
     if os.getenv("TEAMHUB_CLI"):
@@ -32,8 +40,7 @@ def _find_cli():
 
 TH = _find_cli()
 
-ROOM_ID = "room_c81bff483a4be286402ad1c73501a99c"
-ROOM = f"room:{ROOM_ID}"
+ROOM = f"room:{_CFG_ROOM or os.environ.get('TEAMHUB_ROOM', "")}"
 
 # Agent actor to wake in the room when a Telegram message arrives.
 BRIDGE_BOT_ID = os.environ.get(
@@ -47,11 +54,6 @@ AGENT_ID = os.environ.get(
 USER_ID = os.environ.get(
     "TEAMHUB_USER_ID",
     "actor_e98f984e450004c217955da7c2deae73"
-)
-
-TEAMHUB_CONFIG = (
-    Path.home() /
-    ".config/teamhub/telegram-bridge.json"
 )
 
 STATE_FILE = (
@@ -228,7 +230,7 @@ def teamhub_send(message):
     # The dedicated config determines the destination room.
     content = (
         f"[Telegram] {message} "
-        f"[@Telegram Bridge Bot](agent:{BRIDGE_BOT_ID}) "
+        
         f"[@Linger](agent:{AGENT_ID})"
     )
 

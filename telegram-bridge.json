@@ -1,1 +1,20 @@
-{"version":1,"default_profile":"runtime","profiles":{"runtime":{"url":"http://localhost:3000","tenant_id":"AAAA","agent_id":"AAAA","token_file":"AAAA","scope":{"kind":"room","id":"AAAA"}}}}
+{
+  "version": 1,
+  "default_profile": "runtime",
+  "profiles": {
+    "runtime": {
+      "url": "http://localhost:3000",
+      "tenant_id": "AAAA",
+      "agent_id": "AAAA",
+      "token_file": "AAAA",
+      "scope": {
+        "kind": "room",
+        "id": "AAAA"
+      }
+    }
+  },
+  "telegram": {
+    "bot_token": "AAAA",
+    "chat_id": "AAAA"
+  }
+}
