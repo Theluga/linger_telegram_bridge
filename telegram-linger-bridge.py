@@ -152,17 +152,30 @@ def typing_loop(stop_event, max_seconds=90):
     start = _t.time()
     while not stop_event.is_set() and _t.time() - start < max_seconds:
         telegram_typing()
-        _t.sleep(6)
+        _t.sleep(5)
 
 _TYPING_STATE={"event":None}
+_LAST_ACTIVITY = {"t": 0.0}
+TYPING_QUIET = 20  # stop typing after this many seconds without new activity
+
+def note_activity():
+    import time as _t
+    _LAST_ACTIVITY["t"] = _t.time()
 
 def start_typing():
-    if _TYPING_STATE["event"] is not None:
-        _TYPING_STATE["event"].set()
-    ev=threading.Event()
-    _TYPING_STATE["event"]=ev
-    t=threading.Thread(target=typing_loop,args=(ev,),daemon=True)
+    note_activity()
+    ev = _TYPING_STATE["event"]
+    if ev is not None:
+        ev.set()
+    ev = threading.Event()
+    _TYPING_STATE["event"] = ev
+    t = threading.Thread(target=typing_loop, args=(ev,), daemon=True)
     t.start()
+
+def maybe_stop_typing():
+    import time as _t
+    if _TYPING_STATE["event"] is not None and (_t.time() - _LAST_ACTIVITY["t"]) > TYPING_QUIET:
+        _stop_typing()
 
 def telegram_typing():
     try:
@@ -342,7 +355,7 @@ def message_text(message):
 # ============================================================
 
 def poll_telegram():
-
+    maybe_stop_typing()
     updates = telegram("getUpdates", {
         "offset": state["offset"],
         "timeout": 10,
@@ -384,7 +397,7 @@ def poll_telegram():
 # ============================================================
 
 def poll_teamhub():
-
+    maybe_stop_typing()
     messages = teamhub_read()
 
     # Initial baseline: don't send old room history to Telegram.
@@ -422,6 +435,10 @@ def poll_teamhub():
             continue
 
         author = msg.get("author", "TeamHub")
+
+        # Agent activity keeps typing on; stop happens via quiet window.
+        if msg.get("author_actor_id") == AGENT_ID:
+            start_typing()
 
         # Forward everything except the human's own messages.
         if msg.get("author_actor_id") == USER_ID:
