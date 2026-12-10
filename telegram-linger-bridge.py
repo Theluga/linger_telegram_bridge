@@ -156,7 +156,7 @@ def typing_loop(stop_event, max_seconds=90):
 
 _TYPING_STATE={"event":None}
 _LAST_ACTIVITY = {"t": 0.0}
-TYPING_QUIET = 20  # stop typing after this many seconds without new activity
+TYPING_QUIET = 40  # stop typing after this many seconds without new activity
 
 def note_activity():
     import time as _t
@@ -466,6 +466,9 @@ def poll_teamhub():
             log.info("TeamHub -> Telegram: docs (+%d)", len(docs))
         elif body:
             telegram_send(f"{author}:\n{body}")
+
+        if msg.get("author_actor_id") == AGENT_ID:
+            _stop_typing()
 
         state["seen"].append(mid)
         seen.add(mid)
